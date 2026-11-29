@@ -5,3 +5,4 @@ tablet-android/.gradle/
 tablet-android/build/
 tablet-android/app/build/
 tablet-android/local.properties
+*.apk
