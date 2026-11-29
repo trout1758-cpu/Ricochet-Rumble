@@ -218,6 +218,8 @@
       goLobby();
     } else if (game.state === 'replay' && ['Escape', 'Space', 'Enter'].includes(e.code)) {
       endReplay();
+    } else if (e.code === 'Escape' && RR.MenuNav.pickerOpen()) {
+      RR.MenuNav.closePicker();
     } else if (e.code === 'Escape') {
       if (!$('#screen-settings').classList.contains('hidden')) show('#screen-settings', false);
       else if (!$('#screen-help').classList.contains('hidden')) show('#screen-help', false);
@@ -1503,6 +1505,63 @@
     return k;
   }
 
+  // ---- the TV remote (or the keyboard's arrows + Enter) in menus -----------------------
+  // A highlight of its own that isn't a player: arrows move it, OK / Enter
+  // presses, Back / Esc backs out. The Android app sends TV-remote buttons here
+  // (window.__rrRemote); on a computer the keyboard's arrow keys do the same
+  // whenever no player is using the arrow keys.
+  const remote = { held: new Set(), ok: 0, back: 0, active: false, idle: 0 };
+  const REMOTE_DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+  function remoteKey(name, down) {
+    const wasActive = remote.active;
+    remote.active = true;
+    remote.idle = 0;
+    if (REMOTE_DIRS[name]) {
+      if (down) remote.held.add(name); else remote.held.delete(name);
+      return;
+    }
+    // the first press only wakes the highlight up (but OK on the title screen plays)
+    if (!down || (!wasActive && !(name === 'ok' && game.state === 'title'))) return;
+    if (name === 'ok') remote.ok++;
+    else if (name === 'back') remote.back++;
+  }
+  window.__rrRemote = remoteKey;
+  const onTabletApp = () => !!(window.rrApp && window.rrApp.platform === 'android');
+  const ARROW_KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+  const typing = (e) => e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
+  const arrowsPlayer = () => players.some((p) => p.controller && p.controller.kind === 'arrows');
+  window.addEventListener('keydown', (e) => {
+    // (in the Android app, gamepad D-pads also arrive as arrow keys: the app sends the real remote separately)
+    if (typing(e) || onTabletApp() || arrowsPlayer()) return;
+    const dir = ARROW_KEYS[e.key];
+    if (dir) remoteKey(dir, true);
+    else if ((e.key === 'Enter' || e.code === 'NumpadEnter') && !e.repeat && remote.active && game.state !== 'title') remoteKey('ok', true);
+  });
+  window.addEventListener('keyup', (e) => {
+    const dir = ARROW_KEYS[e.key];
+    if (dir) remote.held.delete(dir);
+  });
+  window.addEventListener('blur', () => remote.held.clear());
+  window.addEventListener('mousemove', (e) => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 6) remote.active = false; });
+
+  function updateRemote(dt, scope, def) {
+    remote.idle += dt;
+    if (remote.idle > 30) remote.active = false; // tidy the highlight away when nobody uses it
+    let x = 0, y = 0;
+    for (const d of remote.held) { x += REMOTE_DIRS[d][0]; y += REMOTE_DIRS[d][1]; }
+    const inp = remote.active ? { navX: x, navY: y, moveX: 0, moveY: 0, ok: remote.ok, back: remote.back, fire: 0 } : null;
+    remote.ok = remote.back = 0;
+    if (game.state === 'lobby' && !def) {
+      const start = $('#btn-start');
+      def = !start.disabled ? start : $('#btn-add-player');
+    }
+    RR.MenuNav.update(dt, NP, scope ? inp : null, scope, def, '#2a2230', onTabletApp() ? 'Remote' : 'Keys');
+    if (inp && inp.back > 0 && !RR.MenuNav.pickerOpen()) {
+      // same as Esc: close Settings / help, or pause / resume a match
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }));
+    }
+  }
+
   function updateMenus(dt, inputs) {
     const lead = menuLeader();
     const helpOpen = !$('#screen-help').classList.contains('hidden');
@@ -1535,6 +1594,7 @@
         else if (inp.pause > 0 && game.state === 'over') startMatch();
       }
     });
+    updateRemote(dt, scope, def);
   }
 
   // Title screen: a button on any free gamepad or Wii Remote heads to the lobby

@@ -119,6 +119,20 @@ On the tablet, players can use **phones over Wi-Fi**, **gamepads** (Xbox, PlaySt
 Tap the screen to use the menus, or drive them with a controller as usual.
 The tablet's **Back** button works like **Esc** (closes menus, pauses a match); on the title screen it leaves the app.
 
+### On an Android TV (or Google TV / Android TV box)
+
+The same app runs on Android TV and appears on the TV's home screen with its own banner.
+Android TV has no Chrome, so install it with the free **Downloader** app:
+
+1. On the TV, install **Downloader** (by AFTVnews) from the Play Store.
+2. In the TV's **Settings → Apps → Security & restrictions → Unknown sources** (on Google TV: **Settings → System → About**, click **Android TV OS build** 7 times to turn on developer options, then **Settings → Apps → Security & restrictions → Unknown sources**), allow **Downloader**.
+3. Open Downloader, type the APK link above (`https://github.com/trout1758-cpu/Ricochet-Rumble/releases/download/tablet-latest/RicochetRumble-Tablet.apk`) and click **Go**, then **Install**.
+4. Open **Ricochet Rumble** from the TV's apps.
+
+**The TV remote works the menus**: its arrows move a dark highlight labelled **Remote**, **OK** presses (on the title screen it starts straight away), and **Back** closes menus and lists or pauses a match.
+It isn't a player: players join with phones (QR code) or controllers paired with the TV, and the match starts by itself when everyone is ready.
+Cheap TV boxes with weak graphics may not run as smoothly as a tablet or computer.
+
 To update the app itself (rarely needed; game updates come through Settings), open the same link and install over the old version. Your settings, names and hats are kept.
 The tablet app is signed with the same development key as the Ricochet Pad controller app, which is what lets updates install over each other.
 
@@ -215,6 +229,7 @@ You don't need the mouse once controllers are connected. From the title screen, 
 - The **trigger** is always **Ready**, whatever is highlighted: RT/RB on Xbox, R2/R1 on PlayStation, ZR/R on Switch, **B** on a Wii Remote.
 - The first player with a controller can reach the whole screen. Everyone else can set up their own card: colour, hat, team and Ready.
 - **Start / Options / +** starts the match once it can start. **B** closes the help.
+- No controller in hand? A **TV remote** (in the Android app) or the keyboard's **arrow keys + Enter** (when no player uses the arrow keys) move a highlight of their own and press buttons too.
 
 ### Wii Remote + Nunchuk
 

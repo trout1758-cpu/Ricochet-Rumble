@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
@@ -210,7 +211,30 @@ class MainActivity : Activity() {
         }
     }
 
+    // The TV remote's arrows and OK drive the game's menu highlight (window.__rrRemote);
+    // its Back button works like Esc (onBackPressed). Gamepads and full keyboards
+    // are left alone: the game reads those itself.
+    private val remoteKeys = mapOf(
+        KeyEvent.KEYCODE_DPAD_UP to "up", KeyEvent.KEYCODE_DPAD_DOWN to "down",
+        KeyEvent.KEYCODE_DPAD_LEFT to "left", KeyEvent.KEYCODE_DPAD_RIGHT to "right",
+        KeyEvent.KEYCODE_DPAD_CENTER to "ok", KeyEvent.KEYCODE_ENTER to "ok", KeyEvent.KEYCODE_NUMPAD_ENTER to "ok",
+    )
+
+    private fun isRemote(event: KeyEvent): Boolean {
+        val dev = event.device ?: return true
+        if (dev.supportsSource(InputDevice.SOURCE_GAMEPAD) || dev.supportsSource(InputDevice.SOURCE_JOYSTICK)) return false
+        return dev.keyboardType != InputDevice.KEYBOARD_TYPE_ALPHABETIC
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val name = remoteKeys[event.keyCode]
+        if (name != null && isRemote(event)) {
+            val down = event.action == KeyEvent.ACTION_DOWN
+            if (event.action != KeyEvent.ACTION_MULTIPLE && !(name == "ok" && down && event.repeatCount > 0)) {
+                js("window.__rrRemote && window.__rrRemote('$name', $down)")
+            }
+            return true
+        }
         // A gamepad's B button belongs to the game (Back in menus, mines in play);
         // don't let Android turn it into the Back key and close the app.
         if (event.keyCode == KeyEvent.KEYCODE_BUTTON_B) {
