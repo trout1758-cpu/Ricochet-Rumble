@@ -50,7 +50,8 @@
       try {
         const rel = await github('/releases/tags/tablet-latest');
         const m = /build (\d+)/i.exec(rel.name || '');
-        if (m && Number(m[1]) > info.build) app = { version: `build ${m[1]}`, url: rel.html_url };
+        const apk = (rel.assets || []).find((a) => /\.apk$/i.test(a.name));
+        if (m && Number(m[1]) > info.build) app = { version: `build ${m[1]}`, url: rel.html_url, download: apk ? apk.browser_download_url : null };
       } catch (e) { /* no tablet release yet */ }
       return { ok: true, current: info.game, latest, available, app };
     } catch (e) {
@@ -64,6 +65,8 @@
     info: async () => JSON.parse(A.info()),
     checkForUpdates,
     installUpdate: (latest) => call('install', latest.sha, latest.date, latest.message || ''),
+    // the whole app: download the new APK and hand it to Android's installer
+    installApp: (app) => call('installApp', app.download),
     resetGame: () => call('reset'),
     reload: async () => A.reload(),
     toggleFullscreen: async () => A.toggleFullscreen(),

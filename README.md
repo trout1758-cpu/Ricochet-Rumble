@@ -133,8 +133,11 @@ Android TV has no Chrome, so install it with the free **Downloader** app:
 It isn't a player: players join with phones (QR code) or controllers paired with the TV, and the match starts by itself when everyone is ready.
 Cheap TV boxes with weak graphics may not run as smoothly as a tablet or computer.
 
-To update the app itself (rarely needed; game updates come through Settings), open the same link and install over the old version. Your settings, names and hats are kept.
-The tablet app is signed with the same development key as the Ricochet Pad controller app, which is what lets updates install over each other.
+**Updating:** open **⚙ Settings → Check for updates**, then **Update now**.
+When there's a new build of the app, Update now downloads it and Android asks you to confirm (**Install**); then open Ricochet Rumble again. Each build has the newest game in it, and your settings, names and hats are kept.
+The very first time, Android asks you to let Ricochet Rumble install apps: the app opens that settings screen; turn on **Allow from this source**, come back and press Update now again.
+(When only the game has changed and the new app build isn't ready yet, Update now just updates the game, as on Windows.)
+Every build is signed with the same development key, which is what lets updates install over each other; you can also still install a new APK by hand (Downloader, or `adb install -r`).
 
 ## What you need
 

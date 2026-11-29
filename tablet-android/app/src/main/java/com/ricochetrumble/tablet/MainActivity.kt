@@ -8,7 +8,13 @@ package com.ricochetrumble.tablet
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInstaller
+import android.provider.Settings
 import android.content.res.AssetManager
 import android.net.Uri
 import android.net.wifi.WifiManager
@@ -30,10 +36,18 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import org.json.JSONObject
+import java.io.File
 import java.io.FileNotFoundException
+import java.io.FileOutputStream
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 
 class MainActivity : Activity() {
+
+    companion object {
+        private const val INSTALL_STATUS = "com.ricochetrumble.tablet.INSTALL_STATUS"
+    }
 
     private lateinit var web: WebView
     private lateinit var updater: Updater
@@ -99,6 +113,11 @@ class MainActivity : Activity() {
         val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else @Suppress("DEPRECATION") WifiManager.WIFI_MODE_FULL_HIGH_PERF
         wifiLock = wifi.createWifiLock(mode, "RicochetRumble").apply { setReferenceCounted(false); acquire() }
 
+        // Android tells us how an app update went (install screen needed, done, failed)
+        val filter = IntentFilter(INSTALL_STATUS)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(installStatus, filter, Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(installStatus, filter)
+
         // start the server off the main thread, then load the game from it
         Thread {
             val s = GameServer(updater.current().files, bundled, "rr-android/bridge.js")
@@ -149,6 +168,76 @@ class MainActivity : Activity() {
             }.start()
         }
 
+        // Update the whole app: download the new APK and hand it to Android's installer.
+        @JavascriptInterface
+        fun installApp(id: String, url: String) {
+            fun done(o: JSONObject) = js("window.__rrAndroid.done(${JSONObject.quote(id)}, ${JSONObject.quote(o.toString())})")
+            if (!url.startsWith("https://github.com/${Updater.REPO}/releases/download/")) {
+                done(JSONObject().put("ok", false).put("error", "That isn't a Ricochet Rumble download."))
+                return
+            }
+            if (!packageManager.canRequestPackageInstalls()) {
+                main.post {
+                    try {
+                        startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                    } catch (e: Exception) { /* no such screen on this device */ }
+                }
+                done(JSONObject().put("ok", false).put("error",
+                    "First let Ricochet Rumble install updates: turn on \"Allow from this source\" in the settings screen that opened " +
+                        "(or Settings > Apps > Security & restrictions > Unknown sources), come back, and press Update now again."))
+                return
+            }
+            Thread {
+                try {
+                    val apk = File(cacheDir, "update.apk")
+                    val c = URL(url).openConnection() as HttpURLConnection
+                    c.instanceFollowRedirects = true
+                    c.setRequestProperty("User-Agent", "RicochetRumble-Android")
+                    c.connectTimeout = 15000
+                    c.readTimeout = 30000
+                    if (c.responseCode != 200) throw IOException("download failed (${c.responseCode})")
+                    var bytes = 0L
+                    var last = 0L
+                    c.inputStream.use { input ->
+                        FileOutputStream(apk).use { out ->
+                            val buf = ByteArray(65536)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                bytes += n
+                                if (bytes - last > 131072) {
+                                    last = bytes
+                                    val p = JSONObject().put("step", "download").put("bytes", bytes)
+                                    js("window.__rrAndroid.progress(${JSONObject.quote(p.toString())})")
+                                }
+                            }
+                        }
+                    }
+                    c.disconnect()
+                    val installer = packageManager.packageInstaller
+                    val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+                    params.setAppPackageName(packageName)
+                    val sessionId = installer.createSession(params)
+                    installer.openSession(sessionId).use { session ->
+                        session.openWrite("update.apk", 0, apk.length()).use { out ->
+                            apk.inputStream().use { it.copyTo(out) }
+                            session.fsync(out)
+                        }
+                        val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                            else PendingIntent.FLAG_UPDATE_CURRENT
+                        val status = PendingIntent.getBroadcast(this@MainActivity, sessionId, Intent(INSTALL_STATUS).setPackage(packageName), flags)
+                        session.commit(status.intentSender)
+                    }
+                    done(JSONObject().put("ok", true))
+                } catch (e: Exception) {
+                    val msg = e.message ?: e.toString()
+                    val friendly = if (e is java.net.UnknownHostException) "No internet connection. Connect to the internet to update." else msg
+                    done(JSONObject().put("ok", false).put("error", "The update did not work: $friendly"))
+                }
+            }.start()
+        }
+
         @JavascriptInterface
         fun reset(id: String) {
             val v = updater.reset()
@@ -176,6 +265,26 @@ class MainActivity : Activity() {
     }
 
     private fun js(code: String) = main.post { web.evaluateJavascript(code, null) }
+
+    // ---- app updates: Android reports back here ---------------------------------------------
+    private val installStatus = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                    // Android's "install this update?" screen
+                    val confirm: Intent? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                        else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
+                    if (confirm != null) startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                PackageInstaller.STATUS_SUCCESS -> { /* Android restarts us as the new version */ }
+                else -> {
+                    val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"
+                    val p = JSONObject().put("step", "failed").put("message", msg)
+                    js("window.__rrAndroid.progress(${JSONObject.quote(p.toString())})")
+                }
+            }
+        }
+    }
 
     // ---- full screen, back button, lifecycle ----------------------------------------------
     private fun applyFullscreen() {
@@ -297,6 +406,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        try { unregisterReceiver(installStatus) } catch (e: Exception) { }
         server?.stop()
         wifiLock?.release()
         web.destroy()

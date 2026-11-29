@@ -6,6 +6,8 @@
     <!-- keep Wi-Fi at full speed while playing -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Settings > Update now can install the app's own new version (you confirm it) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- runs on tablets, phones and Android TV boxes; no touch screen needed -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />

@@ -462,6 +462,7 @@
   // ---- settings: updates when running as the Windows app --------------------------------
   const appShell = window.rrApp || null;
   let pendingUpdate = null;
+  let pendingApp = null; // a newer build of the app itself that it can install by itself (Android)
 
   function fmtDate(iso) {
     if (!iso) return 'unknown date';
@@ -487,7 +488,15 @@
   function showUpdateResult(r) {
     $('#btn-install-update').classList.add('hidden');
     $('#app-update-note').classList.add('hidden');
+    pendingApp = null;
     if (!r.ok) { setUpdateStatus(r.error || 'Could not check for updates.', 'bad'); return; }
+    // The Android app can install its own new version (which has the newest game in it too)
+    if (r.app && r.app.download && appShell.installApp) {
+      pendingApp = r.app;
+      setUpdateStatus(`A new version of the app is ready (${r.app.version}), with the newest game.`, 'good');
+      $('#btn-install-update').classList.remove('hidden');
+      return;
+    }
     if (r.available) {
       pendingUpdate = r.latest;
       setUpdateStatus(`New version from ${fmtDate(r.latest.date)}: “${r.latest.message}”`, 'good');
@@ -523,6 +532,7 @@
   }
 
   async function installUpdate() {
+    if (appShell && pendingApp) return installApp();
     if (!appShell || !pendingUpdate) return;
     $('#btn-install-update').disabled = true;
     $('#btn-check-update').disabled = true;
@@ -535,6 +545,21 @@
       $('#btn-install-update').disabled = false;
       $('#btn-check-update').disabled = false;
     }
+  }
+
+  // The whole app: download the new version and let Android install it over this one.
+  async function installApp() {
+    $('#btn-install-update').disabled = true;
+    $('#btn-check-update').disabled = true;
+    setUpdateStatus('Downloading the new version…');
+    const r = await appShell.installApp(pendingApp);
+    if (r.ok) {
+      setUpdateStatus('Press Install on the screen that opens. Then open Ricochet Rumble again.', 'good');
+    } else {
+      setUpdateStatus(r.error || 'The update did not work.', 'bad');
+    }
+    $('#btn-install-update').disabled = false;
+    $('#btn-check-update').disabled = false;
   }
 
   function openSettings() {
@@ -554,6 +579,7 @@
       appShell.onProgress((p) => {
         if (p.step === 'download') setUpdateStatus(`Downloading… ${(p.bytes / 1048576).toFixed(1)} MB`);
         else if (p.step === 'unpack') setUpdateStatus('Unpacking…');
+        else if (p.step === 'failed') setUpdateStatus('The update did not install: ' + (p.message || 'cancelled'), 'bad');
       });
       // look for updates quietly a few seconds after starting
       setTimeout(() => checkForUpdates(true), 4000);
