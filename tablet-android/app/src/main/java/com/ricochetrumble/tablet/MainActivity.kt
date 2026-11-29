@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -203,7 +204,9 @@ class MainActivity : Activity() {
     // Back works like Esc in the game: closes Settings / help, pauses a match.
     // On the title screen it leaves the app.
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
+    override fun onBackPressed() = goBack()
+
+    private fun goBack() {
         web.evaluateJavascript("(function(){var t=document.getElementById('screen-title');" +
             "if(t&&!t.classList.contains('hidden')&&document.getElementById('screen-settings').classList.contains('hidden'))return 'quit';" +
             "window.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape',key:'Escape'}));return 'ok';})()") { r ->
@@ -212,29 +215,44 @@ class MainActivity : Activity() {
     }
 
     // The TV remote's arrows and OK drive the game's menu highlight (window.__rrRemote);
-    // its Back button works like Esc (onBackPressed). Gamepads and full keyboards
-    // are left alone: the game reads those itself.
+    // its Back button works like Esc. Gamepads and full keyboards are left alone:
+    // the game reads those itself. Many TV remotes call themselves gamepads, so
+    // "gamepad" here means a controller with analog sticks; a remote has none.
     private val remoteKeys = mapOf(
         KeyEvent.KEYCODE_DPAD_UP to "up", KeyEvent.KEYCODE_DPAD_DOWN to "down",
         KeyEvent.KEYCODE_DPAD_LEFT to "left", KeyEvent.KEYCODE_DPAD_RIGHT to "right",
         KeyEvent.KEYCODE_DPAD_CENTER to "ok", KeyEvent.KEYCODE_ENTER to "ok", KeyEvent.KEYCODE_NUMPAD_ENTER to "ok",
     )
 
-    private fun isRemote(event: KeyEvent): Boolean {
-        val dev = event.device ?: return true
-        if (dev.supportsSource(InputDevice.SOURCE_GAMEPAD) || dev.supportsSource(InputDevice.SOURCE_JOYSTICK)) return false
+    private fun hasSticks(dev: InputDevice): Boolean =
+        dev.getMotionRange(MotionEvent.AXIS_X, InputDevice.SOURCE_JOYSTICK) != null ||
+            dev.getMotionRange(MotionEvent.AXIS_Z, InputDevice.SOURCE_JOYSTICK) != null ||
+            dev.getMotionRange(MotionEvent.AXIS_RZ, InputDevice.SOURCE_JOYSTICK) != null
+
+    private fun isRemote(dev: InputDevice?): Boolean {
+        if (dev == null) return true
+        if (hasSticks(dev)) return false
         return dev.keyboardType != InputDevice.KEYBOARD_TYPE_ALPHABETIC
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val remote = isRemote(event.device)
+        // the remote's Back button: Esc in the game (never a gamepad button)
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && remote) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) goBack()
+            return true
+        }
         val name = remoteKeys[event.keyCode]
-        if (name != null && isRemote(event)) {
+        if (name != null && remote) {
             val down = event.action == KeyEvent.ACTION_DOWN
             if (event.action != KeyEvent.ACTION_MULTIPLE && !(name == "ok" && down && event.repeatCount > 0)) {
                 js("window.__rrRemote && window.__rrRemote('$name', $down)")
             }
             return true
         }
+        // the remote's other buttons (not volume, home and the like) mean nothing in
+        // the game; keep them away from the page so it never sees a "gamepad" press
+        if (remote && !event.isSystem && event.keyCode != KeyEvent.KEYCODE_UNKNOWN) return true
         // A gamepad's B button belongs to the game (Back in menus, mines in play);
         // don't let Android turn it into the Back key and close the app.
         if (event.keyCode == KeyEvent.KEYCODE_BUTTON_B) {
@@ -242,6 +260,29 @@ class MainActivity : Activity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    // Some remotes send their arrows as a "hat" (like a D-pad on a joystick)
+    // instead of key presses: turn those into the same arrows.
+    private val hatHeld = mutableSetOf<String>()
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        val dev = event.device
+        if (dev != null && !hasSticks(dev) && dev.getMotionRange(MotionEvent.AXIS_HAT_X) != null) {
+            val hx = event.getAxisValue(MotionEvent.AXIS_HAT_X)
+            val hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+            val now = mutableSetOf<String>()
+            if (hx < -0.5f) now.add("left")
+            if (hx > 0.5f) now.add("right")
+            if (hy < -0.5f) now.add("up")
+            if (hy > 0.5f) now.add("down")
+            for (d in now - hatHeld) js("window.__rrRemote && window.__rrRemote('$d', true)")
+            for (d in hatHeld - now) js("window.__rrRemote && window.__rrRemote('$d', false)")
+            hatHeld.clear()
+            hatHeld.addAll(now)
+            return true
+        }
+        return super.dispatchGenericMotionEvent(event)
     }
 
     override fun onPause() {
